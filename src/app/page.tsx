@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { useUser } from "@/lib/supabase/use-user";
 import { sessionFromRow, type SessionRow } from "@/lib/contracts";
 import type { SessionRecord } from "@/lib/contracts";
 
 export default function HomePage() {
-  const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const { user, loading: userLoading } = useUser();
+  const backendConfigured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  );
+  const supabase = useMemo(() => backendConfigured ? createSupabaseBrowserClient() : null, [backendConfigured]);
+  const [user, setUser] = useState<User | null>(null);
+  const [userLoading, setUserLoading] = useState(backendConfigured);
   const router = useRouter();
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -18,7 +22,34 @@ export default function HomePage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (!supabase) {
+      setUserLoading(false);
+      return;
+    }
+
+    let active = true;
+    void supabase.auth.getUser().then(({ data, error: authError }) => {
+      if (!active) return;
+      setUser(authError ? null : data.user);
+      setUserLoading(false);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setUser(session?.user ?? null);
+      setUserLoading(false);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [supabase]);
+
   const refreshSessions = useCallback(async () => {
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
     const { data, error: queryError } = await supabase
       .from("sessions")
       .select("*, host:profiles!sessions_host_id_fkey(display_name)")
@@ -35,6 +66,7 @@ export default function HomePage() {
   }, [supabase]);
 
   useEffect(() => {
+    if (!supabase) return;
     void refreshSessions();
     const channel = supabase
       .channel("live-session-list")
@@ -50,6 +82,7 @@ export default function HomePage() {
   async function startSession(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user) {
+      if (!backendConfigured) return;
       router.push("/login?next=/");
       return;
     }
@@ -101,6 +134,7 @@ export default function HomePage() {
   }
 
   async function signOut() {
+    if (!supabase) return;
     await supabase.auth.signOut();
     router.refresh();
   }
@@ -111,7 +145,9 @@ export default function HomePage() {
         <header className="flex items-center justify-between gap-4 border-b border-zinc-800 pb-5">
           <Link href="/" className="text-xl font-bold tracking-tight">SubSync</Link>
           <nav className="flex items-center gap-2 text-sm">
-            {user ? (
+            {!backendConfigured ? (
+              <span className="rounded-lg px-3 py-2 text-zinc-500">Modo de configuración</span>
+            ) : user ? (
               <>
                 <Link className="rounded-lg px-3 py-2 text-zinc-300 hover:bg-zinc-900" href="/library">USB</Link>
                 <button className="min-h-11 rounded-lg px-3 text-zinc-300 hover:bg-zinc-900" onClick={signOut}>Salir</button>
@@ -121,6 +157,12 @@ export default function HomePage() {
             ) : null}
           </nav>
         </header>
+
+        {!backendConfigured && (
+          <p role="status" className="mt-5 rounded-xl border border-amber-800/70 bg-amber-950/40 p-4 text-sm text-amber-100">
+            El backend de Supabase no está configurado. Añade <code className="rounded bg-zinc-950 px-1.5 py-0.5">NEXT_PUBLIC_SUPABASE_URL</code> y <code className="rounded bg-zinc-950 px-1.5 py-0.5">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> a la configuración del entorno para cargar sesiones en vivo.
+          </p>
+        )}
 
         <section className="py-8">
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-amber-400">En vivo ahora</p>
@@ -150,7 +192,9 @@ export default function HomePage() {
         {error && <p role="alert" className="mb-4 rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">{error}</p>}
         <section aria-labelledby="live-heading">
           <h2 id="live-heading" className="mb-4 text-lg font-semibold">Sesiones en vivo</h2>
-          {loading ? (
+          {!backendConfigured ? (
+            <div className="rounded-2xl border border-dashed border-zinc-800 px-5 py-10 text-center text-zinc-500">El listado estará disponible cuando se configure Supabase.</div>
+          ) : loading ? (
             <p className="py-10 text-center text-zinc-500">Cargando sesiones…</p>
           ) : sessions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-zinc-800 px-5 py-12 text-center text-zinc-400">No hay sesiones en vivo</div>
