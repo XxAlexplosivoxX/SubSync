@@ -10,6 +10,9 @@ function safeNextPath(value: string): string {
 
 export function LoginForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
+  const supabaseConfigured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  );
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -19,6 +22,7 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!supabaseConfigured) return;
     setError("");
     setNotice("");
     setBusy(true);
@@ -55,6 +59,14 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           Entra para mezclar, compartir sesiones y participar en la sala.
         </p>
 
+        {!supabaseConfigured && (
+          <p role="status" className="mt-6 rounded-xl border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm leading-6 text-amber-200">
+            El acceso aún no está configurado. Añade NEXT_PUBLIC_SUPABASE_URL y
+            NEXT_PUBLIC_SUPABASE_ANON_KEY al archivo .env.local o a las variables
+            de entorno del proyecto y vuelve a iniciar la app.
+          </p>
+        )}
+
         <form className="mt-8 space-y-5" onSubmit={submit}>
           <label className="block text-sm font-medium text-zinc-200">
             Correo electrónico
@@ -86,7 +98,7 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           <button
             className="min-h-12 w-full rounded-xl bg-amber-400 px-4 font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60"
             type="submit"
-            disabled={busy}
+            disabled={busy || !supabaseConfigured}
           >
             {busy ? "Un momento…" : mode === "signin" ? "Entrar" : "Crear cuenta"}
           </button>
